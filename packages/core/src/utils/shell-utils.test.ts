@@ -27,6 +27,7 @@ import {
   hasRedirection,
   hasUnresolvedShellExpansion,
   detectCommandSubstitution,
+  hasParsedCommandSubstitution,
   resolveExecutable,
   isInteractiveGeminiCommand,
 } from './shell-utils.js';
@@ -1445,5 +1446,86 @@ describe('detectCommandSubstitution & extractWrappedShellCommands (wrapper bypas
         commandInvokesExecutable("pwsh -c 'echo ‘$(git diff)’'", gitTargets),
       ).toBe(false);
     });
+  });
+});
+
+describe('detectCommandSubstitution with ANSI-C quoted strings', () => {
+  beforeEach(() => {
+    mockPlatform.mockReturnValue('linux');
+  });
+
+  const substitutionCases: Array<[string, string]> = [
+    ['R1', "echo $'\\'' ${__unset_z9:-`id -un`}"],
+    ['R3', "echo $'\\'' \"${__unset_z9:-`id -un`}\""],
+    ['D1', "echo $'\\'' $(cat f.txt)"],
+    ['D2', "echo $'\\'' <(cat f.txt)"],
+    ['D3', "echo $'\\'' `cat f.txt`"],
+    ['D4', "echo $'a' $'b\\'' $(cat f.txt)"],
+    ['K1', "echo $'\\\\' $(id)"],
+    ['K2', 'echo "$\'" $(id)'],
+    ['K3', "echo \\$'x' $(id)"],
+    ['C0s', 'echo $(id)'],
+  ];
+
+  const literalCases: Array<[string, string]> = [
+    ['F1', "echo $'it\\'s' '$(cat f.txt)'"],
+    ['F2', "printf $'a\\'b'"],
+    ['F3', "echo $'`date`'"],
+  ];
+
+  it('detects a command substitution that follows an ANSI-C quoted string', () => {
+    for (const [id, command] of substitutionCases) {
+      expect(detectCommandSubstitution(command), `${id}: ${command}`).toBe(
+        true,
+      );
+    }
+  });
+
+  it('treats text inside an ANSI-C quoted string as literal', () => {
+    for (const [id, command] of literalCases) {
+      expect(detectCommandSubstitution(command), `${id}: ${command}`).toBe(
+        false,
+      );
+    }
+  });
+});
+
+describe('hasParsedCommandSubstitution', () => {
+  beforeAll(async () => {
+    await initializeShellParsers();
+  });
+
+  beforeEach(() => {
+    mockPlatform.mockReturnValue('linux');
+  });
+
+  const cases: Array<[string, boolean, string]> = [
+    ['single-quoted heredoc', false, "cat <<'EOF'\n$(id)\nEOF"],
+    ['unquoted heredoc', true, 'cat <<EOF\n$(id)\nEOF'],
+    ['double-quoted substitution', true, 'echo "$(id)"'],
+    ['single-quoted text', false, "echo '$(id)'"],
+    ['ANSI-C quoted text', false, "echo $'$(id)'"],
+    [
+      'single-quoted literal after ANSI-C quote',
+      false,
+      "echo $'it\\'s' '$(cat f.txt)'",
+    ],
+    ['substitution after ANSI-C escaped quote', true, "echo $'\\'' $(id)"],
+    [
+      'substitution after apostrophe in unquoted heredoc',
+      true,
+      "cat <<EOF\n'\n$(cat f.txt)\nEOF",
+    ],
+    [
+      'substitution after nested double quotes in expansion',
+      true,
+      'echo "${x:-"\'"}" $(cat f.txt)',
+    ],
+    ['arithmetic expansion', false, 'echo $((1+2))'],
+    ['subshell', false, '(cd /tmp && ls)'],
+  ];
+
+  it.each(cases)('reports %s as %s', (_label, expected, command) => {
+    expect(hasParsedCommandSubstitution(command)).toBe(expected);
   });
 });

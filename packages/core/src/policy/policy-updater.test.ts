@@ -30,6 +30,7 @@ vi.mock('../utils/shell-utils.js', () => ({
   stripShellWrapper: vi.fn(),
   hasRedirection: vi.fn(),
   detectCommandSubstitution: vi.fn(),
+  hasParsedCommandSubstitution: vi.fn(),
 }));
 interface ParsedPolicy {
   rule?: Array<{
@@ -291,6 +292,7 @@ describe('ShellToolInvocation Policy Update', () => {
     );
     vi.mocked(shellUtils.hasRedirection).mockReturnValue(false);
     vi.mocked(shellUtils.detectCommandSubstitution).mockReturnValue(false);
+    vi.mocked(shellUtils.hasParsedCommandSubstitution).mockReturnValue(false);
   });
 
   it('should extract multiple root commands for chained commands', () => {
@@ -374,6 +376,29 @@ describe('ShellToolInvocation Policy Update', () => {
     expect(options!.allowCommandSubstitution).toBe(true);
     expect(shellUtils.detectCommandSubstitution).toHaveBeenCalledWith(
       'echo $(git status)',
+    );
+  });
+
+  it('includes allowCommandSubstitution when the parsed command contains a substitution', () => {
+    vi.mocked(shellUtils.getCommandRoots).mockReturnValue(['echo', 'cat']);
+    vi.mocked(shellUtils.detectCommandSubstitution).mockReturnValue(false);
+    vi.mocked(shellUtils.hasParsedCommandSubstitution).mockReturnValue(true);
+
+    const invocation = new ShellToolInvocation(
+      mockConfig,
+      { command: 'echo "${x:-"\'"}" $(cat f.txt)' },
+      mockMessageBus,
+      'run_shell_command',
+      'Shell',
+    );
+
+    const options = (
+      invocation as unknown as TestableShellToolInvocation
+    ).getPolicyUpdateOptions(ToolConfirmationOutcome.ProceedAlways);
+    expect(options!.commandPrefix).toEqual(['echo', 'cat']);
+    expect(options!.allowCommandSubstitution).toBe(true);
+    expect(shellUtils.hasParsedCommandSubstitution).toHaveBeenCalledWith(
+      'echo "${x:-"\'"}" $(cat f.txt)',
     );
   });
 });

@@ -48,6 +48,7 @@ import {
   hasRedirectionAsync,
   isDefaultHasRedirection,
   detectCommandSubstitution,
+  hasParsedCommandSubstitution,
   normalizeCommand,
   escapeShellArg,
   isInteractiveGeminiCommand,
@@ -400,9 +401,11 @@ export class ShellToolInvocation extends BaseToolInvocation<
         }
         const rootCommands = [...new Set(getCommandRoots(command))];
         const allowRedirection = hasRedirection(command) ? true : undefined;
-        const allowCommandSubstitution = detectCommandSubstitution(command)
-          ? true
-          : undefined;
+        const allowCommandSubstitution =
+          detectCommandSubstitution(command) ||
+          hasParsedCommandSubstitution(command)
+            ? true
+            : undefined;
 
         if (rootCommands.length > 0) {
           return {

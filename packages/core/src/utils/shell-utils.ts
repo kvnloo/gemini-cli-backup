@@ -4508,12 +4508,59 @@ export function detectCommandSubstitution(command: string): boolean {
   );
 }
 
+const PARSED_SUBSTITUTION_NAMES = new Set([
+  'command substitution',
+  'backtick substitution',
+  'process substitution',
+]);
+
+/**
+ * Reports whether the Bash syntax tree for a command contains a command or
+ * process substitution. Returns false when the configured shell isn't Bash or
+ * the parser isn't loaded, so callers keep their scanner-only behavior.
+ */
+export function hasParsedCommandSubstitution(command: string): boolean {
+  if (!bashLanguage || getShellConfiguration().shell !== 'bash') {
+    return false;
+  }
+  const parsed = parseBashCommandDetails(command);
+  return (
+    parsed?.details.some((detail) =>
+      PARSED_SUBSTITUTION_NAMES.has(detail.name),
+    ) ?? false
+  );
+}
+
 function detectBashSubstitution(command: string): boolean {
   let inSingleQuote = false;
   let inDoubleQuote = false;
+  let inAnsiCQuote = false;
   let i = 0;
   while (i < command.length) {
     const char = command[i];
+    // Bash reads `$'...'` as an ANSI-C quoted string: a backslash escapes the
+    // next character (including `'`), and nothing inside is substituted.
+    if (inAnsiCQuote) {
+      if (char === '\\' && i + 1 < command.length) {
+        i += 2;
+        continue;
+      }
+      if (char === "'") {
+        inAnsiCQuote = false;
+      }
+      i++;
+      continue;
+    }
+    if (
+      char === '$' &&
+      command[i + 1] === "'" &&
+      !inSingleQuote &&
+      !inDoubleQuote
+    ) {
+      inAnsiCQuote = true;
+      i += 2;
+      continue;
+    }
     if (char === "'" && !inDoubleQuote) {
       inSingleQuote = !inSingleQuote;
       i++;

@@ -22,6 +22,7 @@ import {
   isDefaultHasRedirection,
   hasUnresolvedShellExpansion,
   detectCommandSubstitution,
+  hasParsedCommandSubstitution,
   extractStringFromParseEntry,
 } from '../utils/shell-utils.js';
 import { runWithCommandParseCache } from '../utils/shell-parse-cache.js';
@@ -432,7 +433,11 @@ export class PolicyEngine {
     if (allowCommandSubstitution ?? false) {
       return false;
     }
-    if (!detectCommandSubstitution(stripShellWrapper(command))) {
+    const strippedCommand = stripShellWrapper(command);
+    if (
+      !detectCommandSubstitution(strippedCommand) &&
+      !hasParsedCommandSubstitution(strippedCommand)
+    ) {
       return false;
     }
 
